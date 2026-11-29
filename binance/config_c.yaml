@@ -1,0 +1,133 @@
+# =========================================================
+# 봇 C - 실거래 (SL 0.7%)
+# 3틱 시 시드 50% 진입, 4틱 시 추가 50% (총 100%)
+# =========================================================
+bot_name: "C"
+no_trade_window: "21:30-23:30"   # 매매 금지(신규진입/불타기). 비우면 꺼짐. 청산은 정상
+sl_cooldown_hours: 8   # 손절 후 같은 방향 신규 진입 금지(시간). 0이면 꺼짐
+mode:
+  dry_run: false
+  use_testnet: false
+exchange:
+  symbol: "BTCUSDC"
+  timeframe: "5m"
+  leverage: 20
+  margin_type: "ISOLATED"
+  hedge_mode: true
+api:
+  key: ""
+  secret: ""
+capital:
+  total_seed_usdc: 100
+  entry_pct: 0.5
+  reentry_pct: 0              # 불타기 끔 (3틱 50% 1회 진입)
+  reentry2_pct: 1.0
+# ── 신호 ──
+signal:
+  tick_body_pct: 0.20
+  tick_body_pct_strong: 0.30 #누적 움직임 1% 초과시 틱 진입 문턱 0.3
+  early_tick_pct: 0.50
+  engulf_size_multiplier: 2.0 #직전봉 두배이상 장대봉 인정
+  cycle_high_threshold_pct: 1.0 #한방향 누적 움직임이 1% 초과하면 틱 진입 문턱을 0.3으로 올림
+  small_candle_streak: 3 #작은봉 연속3개시 틱인정인데 지금 안씀
+  reset_drawdown_pct: 0.40 #틱 리셋 조건..누적의 40% 되돌림시
+  retrace_soft_pct: 0.30 #30~40% 되돌림은 리셋 대신 그 봉 틱문턱 가산
+  retrace_tick_extra_pct: 0.05 #soft 구간에서 더할 틱문턱 (%p)
+  reset_sideways_bars: 10 #10봉동안 틱 추가안되면 리셋
+  ticks_for_entry: 3 #3틱시 진입
+  ticks_for_reentry: 5 #4틱시 추가진입
+  ticks_for_reentry2: 6 #5틱시 추가진입2
+  reentry_tick_extra_pct: 0.10 #3틱 진입후 추가진입 노릴때 틱문턱 가산
+  engulf_lookback: 1
+  # ── ATR 동적 틱기준 ──
+  atr_dynamic_enabled: true
+  atr_period: 10
+  atr_tiers:
+    # [ATR%상한, 틱기준%, 조기진입%, 장대봉기준%, 진입최소몸통%]
+    - [0.15, 0.20,  0.50,  0.20, 0.20]
+    - [0.20, 0.20,  0.50,  0.25, 0.20]
+    - [0.25, 0.30,  0.550, 0.30, 0.25]
+    - [0.30, 0.35,  0.550, 0.35, 0.25]
+    - [0.35, 0.50,  10.60, 0.40, 0.30]
+    - [999,  10.50, 10.60, 0.45, 0.30]
+# ── 주문 ──
+order:
+  entry_type: "LIMIT"
+  entry_offset_ticks: 1
+  tp1_pct: 0.003
+  tp1_close_ratio: 0.8
+  tp1_floor_pct: 0.0
+  be_floor_activate_pct: 0.003
+  be_floor_trigger_pct: 0.0
+  tp2_pct: 0.008
+  tp2_close_ratio: 1.0           # TP2 에서 잔량 전부
+  tp3_pct: 0                      # TP3 끔
+  tp3_close_ratio: 0.5    # 잔량 60%의 절반 = 전체 30%
+  trailing_drawdown_ratio: 0.90
+  reentry_min_loss_pct: 0.005     # 불타기: 4틱 신호 시 평단 대비 손실 0.5% 이상이어야
+  reentry_rt_loss_pct: 0.006      # 넘긴 뒤 실시간 손실 0.6% 이상이면 즉시
+  sl_pct: 0.007
+  sl_safety_pct: 0.0075
+  tp_type: "LIMIT"
+  sl_type: "MARKET"
+  exchange_stop_order: true
+  ws_sl_guard: true
+  ws_sl_buffer_pct: 0.0
+
+# ── 3틱 진입 정체 청산 (stage1 전용, 4틱 이상은 리밸런싱이 담당) ──
+stale_exit:
+  enabled: true
+  bars: 25                 # 최초 진입 후 N봉 경과
+  profit_upper_pct: 0.003  # 수익률 0 ~ +0.3% 구간이면 전량 청산
+
+# ── 30봉 변동폭 진입 (틱 카운팅과 독립, 인터록) ──
+range_entry:
+  enabled: false
+  lookback_bars: 30        # 극값 스캔 창 (봉)
+  trigger1_pct: 1.5        # 극값 대비 1.5% -> 1차 진입 (entry_pct)
+  trigger2_pct: 0.5        # 1차 진입가 대비 0.5% 추가 이동 -> 2차 진입 (reentry_pct)
+  stage2_bars: 10          # 2차 진입 유효 창: 1차 진입 후 N봉 이내
+
+# ── 리밸런싱 (4틱 이상 진입 시 20봉 횡보 청산 + 재진입) ──
+rebalance:
+  enabled: true
+  sideways_bars: 0           # 0이면 stage2 되는 즉시 매 봉 판정
+  profit_upper_pct: 0.003    # +0.3% 위면 리밸런싱 안 함 (TP1 근처)
+  profit_lower_pct: 0.0      # 본전(0%) 아래면 리밸런싱 안 함
+  chase_fallback_pct: 0.0003 # 덜어내기/재진입 chase 실패 시 시장가 0.03%
+  reentry_enabled: false     # 물타기(stage3) 사용 여부. false면 4틱까지만 진입
+  tick_reset_loss_pct: 0.006 # 틱리셋 후 재진입 손실 기준 -0.5% (손절 0.7% 방지)
+
+telegram:
+  enabled: true
+  bot_token: ""
+  chat_id: ""
+  notify_entry: true
+  notify_exit: true
+  notify_error: true
+  daily_stats_hour: 0
+  daily_stats_minute: 0
+fees:
+  maker_pct: 0.02
+  taker_pct: 0.05
+  slippage_pct: 0.01
+backtest:
+  data_source: "auto"
+  csv_path: ""
+  start_date: "2024-01-01"
+  end_date: "2024-03-31"
+  cache_dir: "data_cache"
+  output_dir: "backtest_results"
+  initial_seed_usdc: 1000
+  fill_mode: "close_offset"
+logging:
+  log_level: "INFO"
+  log_file: "logs/bot_c.log"
+  trade_log_csv: "logs/trades_c.csv"
+  state_file: "logs/state_c.json"
+chase:
+  enabled: true
+  retry_interval_sec: 0.2
+  market_fallback_pct: 0.001
+  post_only: true            # GTX: taker 될 지정가는 거래소가 거부(수수료 절감). false면 기존 GTC
+  max_chase_attempts: 100
