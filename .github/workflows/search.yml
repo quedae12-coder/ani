@@ -27,8 +27,10 @@ jobs:
       - name: 탐색 (약 5시간 반)
         run: python -u search/run.py --minutes 325
       - name: 결과 정리
-        run: python search/board.py > /dev/null
+        if: always()
+        run: python search/board.py > /dev/null || echo "board 실패 - 결과는 저장"
       - name: 결과 저장
+        if: always()
         run: |
           git config user.name "search-bot"
           git config user.email "search-bot@users.noreply.github.com"
