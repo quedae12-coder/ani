@@ -2,7 +2,7 @@
 import json, numpy as np, numba as nb
 FEE, SLP, STOP_SLIP = 0.1, 0.2, 0.16
 @nb.njit(cache=True)
-def simulate(mask, O, H, L, C, sl, tp, tr, hold, cd, cap):
+def simulate(mask, O, H, L, C, sl, tp, tr, hold, cd, cap, lad=0, t1=5.0, t2=10.0, t3=0.0, fl=1.0):
     T, N = mask.shape; ci = np.empty(cap, np.int32); ji = np.empty(cap, np.int32); ki = np.empty(cap, np.int32); rr = np.empty(cap, np.float32); n = 0
     for c in range(N):
         free = 0
@@ -11,10 +11,28 @@ def simulate(mask, O, H, L, C, sl, tp, tr, hold, cd, cap):
             j0 = j + 1; ep = O[j0, c]
             if not ep > 0: continue
             stop = ep * (1 - sl / 100); tpl = ep * (1 + tp / 100) if tp > 0 else 1e30; peak = ep; r = np.nan; k_ = j0; last = ep
+            real = 0.0; rem = 1.0; h1 = False; h2 = False; line = ep * (1 + fl / 100); p3 = ep * (1 + t3 / 100) if t3 > 0 else 1e30
             for k in range(j0, min(j0 + hold, T)):
                 h = H[k, c]; l = L[k, c]; o = O[k, c]
                 if not h > 0: continue
                 k_ = k; last = C[k, c]
+                if lad == 1:                                   # v4 분할 익절: t1%에 40%, t2%에 40%, 남은 20%는 t3%(0이면 보유기간 끝) / 1차 후 보호선 +fl% (손절·보호선 먼저 = 보수적)
+                    if not h1 and l <= stop:
+                        px = o if (o < stop and k > j0) else stop
+                        r = (px / ep - 1) * 100 - STOP_SLIP; break
+                    if h1 and l <= line:
+                        px = o if (o < line and k > j0) else line
+                        r = real + rem * ((px / ep - 1) * 100); break
+                    if h2 and h >= p3:
+                        r = real + rem * t3; break
+                    hit = False
+                    if not h1 and h >= ep * (1 + t1 / 100): real += 0.4 * t1; rem = 0.6; h1 = True; hit = True
+                    if not h2 and h >= ep * (1 + t2 / 100): real += 0.4 * t2; rem = 0.2; h2 = True; hit = True
+                    if h2 and h >= p3:
+                        r = real + rem * t3; break
+                    if hit and last <= line:
+                        r = real + rem * ((last / ep - 1) * 100); break
+                    continue
                 if l <= stop:
                     px = o if (o < stop and k > j0) else stop
                     r = (px / ep - 1) * 100 - STOP_SLIP; break
@@ -25,7 +43,7 @@ def simulate(mask, O, H, L, C, sl, tp, tr, hold, cd, cap):
                     if h > peak: peak = h
                     s2 = peak * (1 - tr / 100)
                     if s2 > stop: stop = s2
-            if r != r: r = (last / ep - 1) * 100
+            if r != r: r = (real + rem * ((last / ep - 1) * 100)) if lad == 1 else (last / ep - 1) * 100
             if n < cap:
                 ci[n] = c; ji[n] = j0; ki[n] = k_; rr[n] = (100 + r) * (1 - SLP / 100) / (1 + SLP / 100) - 100 - FEE; n += 1
             free = k_ + 1 + cd
@@ -75,7 +93,8 @@ def mask_of(f, spec, rng=None):
     return m
 def evaluate(f, spec, cap=400000):
     m = mask_of(f, spec); ex = spec["x"]
-    ci, ji, ki, rr, n = simulate(m, f.O, f.H, f.L, f.C, float(ex["sl"]), float(ex["tp"]), float(ex["tr"]), int(ex["hold"]), int(ex.get("cd", 24)), cap)
+    ci, ji, ki, rr, n = simulate(m, f.O, f.H, f.L, f.C, float(ex["sl"]), float(ex["tp"]), float(ex["tr"]), int(ex["hold"]), int(ex.get("cd", 24)), cap,
+                                 int(ex.get("lad", 0)), float(ex.get("t1", 5)), float(ex.get("t2", 10)), float(ex.get("t3", 0)), float(ex.get("fl", 1)))
     if not hasattr(f, "bounds"): f.bounds = np.array([0, int(np.argmax(f.era == 1)), int(np.argmax(f.era == 2)), f.T], np.int64)
     st = era_stats(ji, rr, f.era, f.day, ki, f.bounds)
     hold = float(np.median(ki - ji + 1)) if n else np.nan

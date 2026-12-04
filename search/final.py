@@ -10,7 +10,7 @@ D = pd.concat([pd.read_csv(p) for p in glob.glob(f"{HERE}/results/*.csv.gz")], i
 f = F(); f.day = np.asarray(f.idx.values, dtype="datetime64[D]").astype(np.int64).astype(np.int32)
 def trades(s):
     m = engine.mask_of(f, s); x = s["x"]
-    ci, ji, ki, rr, n = engine.simulate(m, f.O, f.H, f.L, f.C, float(x["sl"]), float(x["tp"]), float(x["tr"]), int(x["hold"]), int(x.get("cd", 24)), 400000)
+    ci, ji, ki, rr, n = engine.simulate(m, f.O, f.H, f.L, f.C, float(x["sl"]), float(x["tp"]), float(x["tr"]), int(x["hold"]), int(x.get("cd", 24)), 400000, int(x.get("lad", 0)), float(x.get("t1", 5)), float(x.get("t2", 10)), float(x.get("t3", 0)), float(x.get("fl", 1)))
     return ji, ki, rr
 def seed(ji, ki, rr, lo, hi, w=0.05):
     sel = (ji >= lo) & (ji < hi); ji, ki, rr = ji[sel], ki[sel], rr[sel]

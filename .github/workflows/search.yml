@@ -26,14 +26,30 @@ jobs:
         run: python search/prep.py
       - name: 탐색 (약 5시간 반)
         run: python -u search/run.py --minutes 325
-      - name: 결과 정리
+      - name: 새 결과 모으기
         if: always()
-        run: python search/board.py > /dev/null || echo "board 실패 - 결과는 저장"
-      - name: 결과 저장
+        run: mkdir -p /tmp/new && git ls-files --others --exclude-standard search/results | xargs -r -I{} cp {} /tmp/new/ && ls -la /tmp/new
+      - name: 결과 백업 (저장 실패해도 30일 보관)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ github.run_number }}
+          path: /tmp/new
+          retention-days: 30
+          if-no-files-found: ignore
+      - name: 결과 저장 (최신 상태 위에 새 결과만 얹고 정리표 다시 만듦 → 충돌 없음)
         if: always()
         run: |
           git config user.name "search-bot"
           git config user.email "search-bot@users.noreply.github.com"
-          mkdir -p search/results && git add -A search/
-          git commit -q -m "search results $(date -u +%Y-%m-%d_%H%M)" || exit 0
-          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep 15; done
+          [ -n "$(ls -A /tmp/new 2>/dev/null)" ] || { echo "새 결과 없음"; exit 0; }
+          for i in 1 2 3 4 5 6; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            mkdir -p search/results && cp /tmp/new/* search/results/
+            python search/board.py > /dev/null || echo "정리표 실패 - 결과 파일은 저장"
+            git add search/results search/board.md
+            git commit -q -m "search results $(date -u +%Y-%m-%d_%H%M)" || { echo "바뀐 것 없음"; exit 0; }
+            git push -q && { echo "저장 완료"; exit 0; }
+            echo "저장 재시도 $i"; sleep 20
+          done
+          echo "저장 실패 (백업 파일은 Actions 화면에 있음)"; exit 1

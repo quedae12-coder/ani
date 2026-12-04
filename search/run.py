@@ -29,7 +29,7 @@ for p in glob.glob(f"{RES}/*.csv.gz"):                            # 이전 실�
         d = pd.read_csv(p, usecols=["group", "null", "score", "spec"]); d = d[(d.null == 0) & (d.score > 0)].nlargest(300, "score")
         for r in d.itertuples():
             s_ = json.loads(r.spec)
-            if s_.get("v") == 3: ELITE[r.group].append((r.score, s_))           # 점수 방식이 같은 v3 결과만 이어받음
+            if s_.get("v") in (3, 4): ELITE[r.group].append((r.score, s_))      # 점수 방식이 같은 v3·v4 결과를 부모로 이어받음
     except Exception: pass
 def prune(E):                                                       # 다양성: 같은 특징 조합(가족)은 엘리트에 최대 3개
     E.sort(key=lambda x: -x[0]); out, cnt = [], {}
@@ -48,7 +48,7 @@ def make(g):
     top = ELITE[g][:50]; s = top[int(rng.integers(len(top)))][1]
     for _ in range(int(rng.integers(1, 3))): s = gen.mutate(rng, Q, s)
     return s
-NTOT = {'up0': 0, 'up1': 0, 'down0': 0, 'down1': 0}
+NTOT = {'up0': 0, 'up1': 0, 'down0': 0, 'down1': 0, 'v': 4}
 out = os.path.join(RES, f"run_{time.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}.csv.gz"); rows = []; seen = set(); done = 0; t1 = time.time()
 COLS = ["group", "null", "score", "desc", "hold", "n"] + [f"{m}{e}" for e in ("A", "B", "C") for m in ("n", "avg", "win", "t", "eff", "pm", "g", "md")] + ["spec"]
 def flush():
@@ -65,7 +65,7 @@ with ctx.Pool(A.workers) as pool:
             done += 1
             if res is None: continue
             st, hold, n = res; sc = score(st) if not s.get("null") else score(st)
-            if sc > 0 or s.get("null"):                              # 저장: 선택 기준 통과한 전략 + 무작위 기준선 전부 (나머지는 개수만 셈)
+            if sc > 0 or (s.get("null") and rng.random() < 0.2):     # 저장: 선택 기준 통과한 전략 + 무작위 기준선 20% 표본 (파일 크기 줄이기, 나머지는 개수만 셈)
                 rows.append([s["group"], int(bool(s.get("null"))), round(sc, 3), gen.describe(s), hold, n] + [round(st[e].get(m, np.nan), 4) if st[e].get(m, np.nan) == st[e].get(m, np.nan) else None for e in range(3) for m in ("n", "avg", "win", "t", "eff", "pm", "g", "md")] + [json.dumps(s, separators=(",", ":"))])
             NTOT[s["group"] + ("0" if not s.get("null") else "1")] += 1
             if not s.get("null") and sc > 0:

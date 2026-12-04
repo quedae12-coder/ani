@@ -2,13 +2,16 @@
 import os, glob, json, numpy as np, pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__)); fs = sorted(glob.glob(f"{HERE}/results/*.csv.gz"))
 D = pd.concat([pd.read_csv(p) for p in fs], ignore_index=True) if fs else pd.DataFrame()
-if len(D): D = D[D.spec.str.contains('"v":3')]              # v3(점수 = 실제 자금 흐름 수익÷낙폭)만 정리. v1·v2 결과는 파일에 남아 있음
+if len(D): D = D[D.spec.str.contains('"v":4')]              # v4(데이터 빈칸 채움 + 분할 익절 추가)만 정리. 이전 버전 결과는 파일에 남아 있음
 cnt = {}
 for p in glob.glob(f"{HERE}/results/*_count.json"):
-    for k, v in json.load(open(p)).items(): cnt[k] = cnt.get(k, 0) + v
+    z = json.load(open(p))
+    if z.get("v") != 4: continue
+    for k, v in z.items():
+        if k != "v": cnt[k] = cnt.get(k, 0) + v
 L = [f"# 무한 탐색 결과 ({pd.Timestamp.now(tz='Asia/Seoul'):%Y-%m-%d %H:%M} 기준)", "",
      f"- 평가한 전략: 상승장용 {cnt.get('up0', 0):,}개 / 하락장용 {cnt.get('down0', 0):,}개, 무작위 기준선 {cnt.get('up1', 0) + cnt.get('down1', 0):,}개 (결과 파일 {len(fs)}개)",
-     "- 장세: 상승장용 = 비트 EMA50일(일봉급) 위에서만 매수, 하락장용 = 아래에서만 매수 (+ 추가 장세 조건은 탐색이 고름)",
+     "- 장세: 상승장용 = 비트 EMA50일(일봉급) 위에서만 매수, 하락장용 = 아래에서만 매수 (+ 추가 장세 조건은 탐색이 고름). 매도: 단순(손절·익절·트레일) 또는 분할 익절(40/40/20 + 보호선) 중 탐색이 고름. 무작위 기준선은 20% 표본만 저장",
      "- 선택 점수 = 17~21년·21~24년 두 시대 각각 '건당 시드 5% 복리(현금 부족 건너뜀) 수익 ÷ 최대낙폭' 중 작은 값 (두 시대 모두 건당 플러스·하루 단위 t값 1 이상·각 30건 이상). 25~26년은 봉인 — 선택에 안 쓰고 마지막 채점만",
      "- 비용 포함(수수료 왕복 0.1% + 슬리피지 매수·매도 각 0.2% + 손절 밀림 0.16%), 1시간봉, 다음 봉 시가 매수, 같은 봉 손절 우선", ""]
 def tbl(x):
