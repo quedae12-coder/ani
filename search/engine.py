@@ -30,8 +30,30 @@ def simulate(mask, O, H, L, C, sl, tp, tr, hold, cd, cap):
                 ci[n] = c; ji[n] = j0; ki[n] = k_; rr[n] = (100 + r) * (1 - SLP / 100) / (1 + SLP / 100) - 100 - FEE; n += 1
             free = k_ + 1 + cd
     return ci[:n], ji[:n], ki[:n], rr[:n], n
+@nb.njit(cache=True)
+def port(ji, ki, rr, lo, hi, w):
+    """건당 시드 w 복리, 현금 부족하면 건너뜀. [lo, hi) 시대 안에서 산 것만. (수익%, 최대낙폭%)"""
+    idx = np.where((ji >= lo) & (ji < hi))[0]; n = len(idx)
+    if n == 0: return 0.0, 0.0
+    t = np.empty(2 * n, np.int64); kind = np.empty(2 * n, np.int8); who = np.empty(2 * n, np.int64)
+    for a in range(n):
+        i = idx[a]; t[2 * a] = ji[i] * 2 + 1; kind[2 * a] = 1; who[2 * a] = i      # 같은 시각이면 청산(짝수) 먼저
+        t[2 * a + 1] = (ki[i] + 1) * 2; kind[2 * a + 1] = 0; who[2 * a + 1] = i
+    o = np.argsort(t, kind="mergesort"); cash = 1.0; inv = 0.0; size = np.zeros(len(ji)); peak = 1.0; mdd = 0.0
+    for q in o:
+        i = who[q]
+        if kind[q] == 1:
+            sz = (cash + inv) * w
+            if cash >= sz: cash -= sz; inv += sz; size[i] = sz
+        elif size[i] > 0:
+            inv -= size[i]; cash += size[i] * (1 + rr[i] / 100); size[i] = 0.0
+            eq = cash + inv
+            if eq > peak: peak = eq
+            d = eq / peak - 1
+            if d < mdd: mdd = d
+    return (cash + inv - 1) * 100, mdd * 100
 MON = np.array([49.0, 38.0, 22.0])                     # 시대별 개월 수: 17-10~21-10 / 21-10~24-12 / 25-01~26-10
-def era_stats(ji, rr, era, day):
+def era_stats(ji, rr, era, day, ki=None, bounds=None):
     out = []
     for e in range(3):
         m = era[ji] == e; x = rr[m]; n = len(x)
@@ -39,7 +61,8 @@ def era_stats(ji, rr, era, day):
         d = day[ji[m]]; u, inv = np.unique(d, return_inverse=True); dm = np.bincount(inv, weights=x) / np.bincount(inv)   # 같은 날 매수는 묶어서 (몰림 보정)
         t = dm.mean() / (dm.std(ddof=1) / np.sqrt(len(dm))) if len(dm) > 2 and dm.std() > 0 else np.nan
         cs = np.cumsum(x); dd = (cs - np.maximum.accumulate(np.maximum(cs, 0))).min()
-        out.append(dict(n=n, avg=float(x.mean()), win=float((x > 0).mean() * 100), t=float(t), eff=float(cs[-1] / -dd) if dd < 0 else float(cs[-1]), pm=n / MON[e]))
+        g, md = port(ji, ki, rr, bounds[e], bounds[e + 1], 0.05)                  # 실제 자금 흐름(건당 5%)으로 수익÷낙폭
+        out.append(dict(n=n, avg=float(x.mean()), win=float((x > 0).mean() * 100), t=float(t), eff=float(g / -md) if md < 0 else float(g), pm=n / MON[e], g=float(g), md=float(md)))
     return out
 def mask_of(f, spec, rng=None):
     m = f.get("liq").copy()
@@ -53,6 +76,7 @@ def mask_of(f, spec, rng=None):
 def evaluate(f, spec, cap=400000):
     m = mask_of(f, spec); ex = spec["x"]
     ci, ji, ki, rr, n = simulate(m, f.O, f.H, f.L, f.C, float(ex["sl"]), float(ex["tp"]), float(ex["tr"]), int(ex["hold"]), int(ex.get("cd", 24)), cap)
-    st = era_stats(ji, rr, f.era, f.day)
+    if not hasattr(f, "bounds"): f.bounds = np.array([0, int(np.argmax(f.era == 1)), int(np.argmax(f.era == 2)), f.T], np.int64)
+    st = era_stats(ji, rr, f.era, f.day, ki, f.bounds)
     hold = float(np.median(ki - ji + 1)) if n else np.nan
     return st, hold, n

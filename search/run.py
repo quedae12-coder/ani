@@ -17,18 +17,28 @@ def work(s):
         return s, None, str(e)
     return s, (st, hold, n), None
 def score(st):
+    # v3: 선택 점수 = 17~21, 21~24 각 시대의 '실제 자금 흐름(건당 5% 복리, 현금 부족 건너뜀) 수익 ÷ 최대낙폭' 중 작은 값
+    #     조건: 두 시대 각 30건 이상, 건당 평균 플러스, 하루 단위 t값 1 이상 (우연 걸러내기)
     a, b = st[0], st[1]
-    if a["n"] < 30 or b["n"] < 30 or not (a["avg"] > 0 and b["avg"] > 0) or np.isnan(a["t"]) or np.isnan(b["t"]): return -9.0
-    return float(min(a["t"], b["t"]))
+    if a["n"] < 30 or b["n"] < 30 or not (a["avg"] > 0 and b["avg"] > 0) or not (a["t"] >= 1 and b["t"] >= 1): return -9.0
+    return float(min(a["eff"], b["eff"]))
+def family(s): return s["group"] + "|" + ",".join(sorted(set(c[0] for c in s.get("c", []))))
 ELITE = {"up": [], "down": []}                                    # (점수, spec) 상위 100
 for p in glob.glob(f"{RES}/*.csv.gz"):                            # 이전 실행 결과로 엘리트 시작 (봉인 기간은 안 씀)
     try:
         d = pd.read_csv(p, usecols=["group", "null", "score", "spec"]); d = d[(d.null == 0) & (d.score > 0)].nlargest(300, "score")
         for r in d.itertuples():
             s_ = json.loads(r.spec)
-            if s_.get("v") == 2: ELITE[r.group].append((r.score, s_))           # 장세 정의가 같은 v2 결과만 이어받음
+            if s_.get("v") == 3: ELITE[r.group].append((r.score, s_))           # 점수 방식이 같은 v3 결과만 이어받음
     except Exception: pass
-for g in ELITE: ELITE[g] = sorted(ELITE[g], key=lambda x: -x[0])[:100]
+def prune(E):                                                       # 다양성: 같은 특징 조합(가족)은 엘리트에 최대 3개
+    E.sort(key=lambda x: -x[0]); out, cnt = [], {}
+    for sc_, s_ in E:
+        fm = family(s_)
+        if cnt.get(fm, 0) < 3: out.append((sc_, s_)); cnt[fm] = cnt.get(fm, 0) + 1
+        if len(out) >= 100: break
+    return out
+for g in ELITE: ELITE[g] = prune(ELITE[g])
 print(f"  이전 결과에서 엘리트 불러옴: 상승 {len(ELITE['up'])} / 하락 {len(ELITE['down'])}", flush=True)
 rng = np.random.default_rng(A.seed if A.seed is not None else int(time.time()))
 def make(g):
@@ -40,7 +50,7 @@ def make(g):
     return s
 NTOT = {'up0': 0, 'up1': 0, 'down0': 0, 'down1': 0}
 out = os.path.join(RES, f"run_{time.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}.csv.gz"); rows = []; seen = set(); done = 0; t1 = time.time()
-COLS = ["group", "null", "score", "desc", "hold", "n"] + [f"{m}{e}" for e in ("A", "B", "C") for m in ("n", "avg", "win", "t", "eff", "pm")] + ["spec"]
+COLS = ["group", "null", "score", "desc", "hold", "n"] + [f"{m}{e}" for e in ("A", "B", "C") for m in ("n", "avg", "win", "t", "eff", "pm", "g", "md")] + ["spec"]
 def flush():
     if rows: pd.DataFrame(rows, columns=COLS).to_csv(out, index=False, compression="gzip")
 ctx = mp.get_context("fork")
@@ -56,10 +66,10 @@ with ctx.Pool(A.workers) as pool:
             if res is None: continue
             st, hold, n = res; sc = score(st) if not s.get("null") else score(st)
             if sc > 0 or s.get("null"):                              # 저장: 선택 기준 통과한 전략 + 무작위 기준선 전부 (나머지는 개수만 셈)
-                rows.append([s["group"], int(bool(s.get("null"))), round(sc, 3), gen.describe(s), hold, n] + [round(st[e][m], 4) if st[e][m] == st[e][m] else None for e in range(3) for m in ("n", "avg", "win", "t", "eff", "pm")] + [json.dumps(s, separators=(",", ":"))])
+                rows.append([s["group"], int(bool(s.get("null"))), round(sc, 3), gen.describe(s), hold, n] + [round(st[e].get(m, np.nan), 4) if st[e].get(m, np.nan) == st[e].get(m, np.nan) else None for e in range(3) for m in ("n", "avg", "win", "t", "eff", "pm", "g", "md")] + [json.dumps(s, separators=(",", ":"))])
             NTOT[s["group"] + ("0" if not s.get("null") else "1")] += 1
             if not s.get("null") and sc > 0:
-                E = ELITE[s["group"]]; E.append((sc, s)); E.sort(key=lambda x: -x[0]); del E[100:]
+                E = ELITE[s["group"]]; E.append((sc, s)); ELITE[s["group"]] = prune(E)
         if done % (A.workers * 40) < A.workers * 8:
             flush(); el = time.time() - t1
             bu = ELITE["up"][0][0] if ELITE["up"] else 0; bd = ELITE["down"][0][0] if ELITE["down"] else 0

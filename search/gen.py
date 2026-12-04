@@ -20,7 +20,7 @@ def rand_cond(r, Q):
     return [k, op, Q[k][q], q]
 def rand_exit(r): return {k: int(r.choice(v)) for k, v in EX.items()}
 def new_spec(r, Q, group, null=False):
-    g = REG[group][r.integers(4)]; s = dict(v=2, group=group, reg=list(BASE[group][:3]), reg2=list(g[:3]) if g else None, x=rand_exit(r))
+    g = REG[group][r.integers(4)]; s = dict(v=3, group=group, reg=list(BASE[group][:3]), reg2=list(g[:3]) if g else None, x=rand_exit(r))
     if null: s.update(null=1, seed=int(r.integers(1 << 30)), p=float(r.choice([0.0003, 0.001, 0.003, 0.01])), c=[])
     else: s["c"] = [rand_cond(r, Q) for _ in range(int(r.choice([1, 2, 2, 3, 3])))]
     return s
