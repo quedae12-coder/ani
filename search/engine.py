@@ -43,7 +43,8 @@ def era_stats(ji, rr, era, day):
     return out
 def mask_of(f, spec, rng=None):
     m = f.get("liq").copy()
-    reg = spec["reg"]; a = f.get(reg[0]); m &= (a > reg[2]) if reg[1] == ">" else (a <= reg[2])
+    for reg in (spec["reg"], spec.get("reg2")):
+        if reg: a = f.get(reg[0]); m &= (a > reg[2]) if reg[1] == ">" else (a <= reg[2])
     if spec.get("null"):
         r = np.random.default_rng(spec["seed"]); m &= r.random(m.shape, dtype=np.float32) < spec["p"]
     for k, op, th, *_ in spec["c"]:

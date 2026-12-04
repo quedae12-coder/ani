@@ -1,8 +1,10 @@
 # 전략 무작위 생성 / 돌연변이. 기준값은 특징의 분위수로 정해서 어떤 지표든 공평하게
 import json, numpy as np
 from feats import FEATS
-REG = {"up": [("bema:200", ">", 0.0, "비트 EMA200(1h) 위"), ("mbrd:200", ">", 50.0, "알트 절반 이상 EMA200 위"), ("bema:1200", ">", 0.0, "비트 EMA50일 위"), ("mret:168", ">", 0.0, "알트 7일 중앙값 플러스")],
-       "down": [("bema:200", "<=", 0.0, "비트 EMA200(1h) 아래"), ("mbrd:200", "<=", 50.0, "알트 절반 미만 EMA200 위"), ("bema:1200", "<=", 0.0, "비트 EMA50일 아래"), ("mret:168", "<=", 0.0, "알트 7일 중앙값 마이너스")]}
+# v2: 상승/하락을 '비트 EMA50일(일봉급) 위/아래'로 확실히 나누고, 추가 장세 조건은 선택
+BASE = {"up": ("bema:1200", ">", 0.0, "비트 EMA50일 위(상승추세)"), "down": ("bema:1200", "<=", 0.0, "비트 EMA50일 아래(하락추세)")}
+REG = {"up": [None, ("bema:200", ">", 0.0, "비트 EMA200(1h) 위"), ("mbrd:200", ">", 50.0, "알트 절반 이상 EMA200 위"), ("mret:168", ">", 0.0, "알트 7일 중앙값 플러스")],
+       "down": [None, ("bema:200", "<=", 0.0, "비트 EMA200(1h) 아래"), ("mbrd:200", "<=", 50.0, "알트 절반 미만 EMA200 위"), ("mret:168", "<=", 0.0, "알트 7일 중앙값 마이너스")]}
 QS = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
 EX = dict(sl=[3, 5, 8, 12, 20], tp=[0, 5, 10, 20, 40], tr=[0, 5, 10, 20], hold=[12, 48, 168, 480])
 KEYS = list(FEATS)
@@ -18,7 +20,7 @@ def rand_cond(r, Q):
     return [k, op, Q[k][q], q]
 def rand_exit(r): return {k: int(r.choice(v)) for k, v in EX.items()}
 def new_spec(r, Q, group, null=False):
-    g = REG[group][r.integers(4)]; s = dict(group=group, reg=list(g[:3]), x=rand_exit(r))
+    g = REG[group][r.integers(4)]; s = dict(v=2, group=group, reg=list(BASE[group][:3]), reg2=list(g[:3]) if g else None, x=rand_exit(r))
     if null: s.update(null=1, seed=int(r.integers(1 << 30)), p=float(r.choice([0.0003, 0.001, 0.003, 0.01])), c=[])
     else: s["c"] = [rand_cond(r, Q) for _ in range(int(r.choice([1, 2, 2, 3, 3])))]
     return s
@@ -32,11 +34,13 @@ def mutate(r, Q, s):
     elif w == 3:
         k = list(EX)[r.integers(4)]; s["x"][k] = int(r.choice(EX[k]))
     else:
-        g = REG[s["group"]][r.integers(4)]; s["reg"] = list(g[:3])
+        g = REG[s["group"]][r.integers(4)]; s["reg2"] = list(g[:3]) if g else None
     return s
 def describe(s):
     from feats import FEATS as FT
-    reg = {x[0] + x[1]: x[3] for g in REG.values() for x in g}[s["reg"][0] + s["reg"][1]]
+    nm = {x[0] + x[1]: x[3] for g in list(REG.values()) + [list(BASE.values())] for x in g if x}
+    nm.update({"bema:200>": "비트 EMA200(1h) 위", "bema:200<=": "비트 EMA200(1h) 아래", "mbrd:200>": "알트 절반 이상 EMA200 위", "mbrd:200<=": "알트 절반 미만 EMA200 위", "mret:168>": "알트 7일 중앙값 플러스", "mret:168<=": "알트 7일 중앙값 마이너스"})
+    reg = nm[s["reg"][0] + s["reg"][1]] + (" + " + nm[s["reg2"][0] + s["reg2"][1]] if s.get("reg2") else "")
     c = " & ".join(f"{FT[k]} {'≥' if op == '>=' else '≤'} {th:.3g}" for k, op, th, q in s.get("c", [])) if not s.get("null") else f"무작위(확률 {s['p']})"
     x = s["x"]; ex = f"손절{x['sl']} 익절{x['tp'] or '없음'} 트레일{x['tr'] or '없음'} 최대{x['hold']}h"
     return f"[{reg}] {c} | {ex}"

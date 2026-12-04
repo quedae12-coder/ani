@@ -23,8 +23,10 @@ def score(st):
 ELITE = {"up": [], "down": []}                                    # (점수, spec) 상위 100
 for p in glob.glob(f"{RES}/*.csv.gz"):                            # 이전 실행 결과로 엘리트 시작 (봉인 기간은 안 씀)
     try:
-        d = pd.read_csv(p, usecols=["group", "null", "score", "spec"]); d = d[(d.null == 0) & (d.score > 0)].nlargest(100, "score")
-        for r in d.itertuples(): ELITE[r.group].append((r.score, json.loads(r.spec)))
+        d = pd.read_csv(p, usecols=["group", "null", "score", "spec"]); d = d[(d.null == 0) & (d.score > 0)].nlargest(300, "score")
+        for r in d.itertuples():
+            s_ = json.loads(r.spec)
+            if s_.get("v") == 2: ELITE[r.group].append((r.score, s_))           # 장세 정의가 같은 v2 결과만 이어받음
     except Exception: pass
 for g in ELITE: ELITE[g] = sorted(ELITE[g], key=lambda x: -x[0])[:100]
 print(f"  이전 결과에서 엘리트 불러옴: 상승 {len(ELITE['up'])} / 하락 {len(ELITE['down'])}", flush=True)
