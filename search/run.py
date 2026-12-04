@@ -73,5 +73,5 @@ with ctx.Pool(A.workers) as pool:
         if done % (A.workers * 40) < A.workers * 8:
             flush(); el = time.time() - t1
             bu = ELITE["up"][0][0] if ELITE["up"] else 0; bd = ELITE["down"][0][0] if ELITE["down"] else 0
-            print(f"[{(time.time()-t0)/60:6.1f}분] 평가 {done:,}개 ({done/el*3600:,.0f}개/시간) | 최고 점수 상승 {bu:.2f} / 하락 {bd:.2f} | 통과(점수>0) {sum(r[2] > 0 for r in rows if not r[1]):,} / 시도 {NTOT["up0"] + NTOT["down0"]:,}", flush=True)
+            print(f"[{(time.time()-t0)/60:6.1f}분] 평가 {done:,}개 ({done/el*3600:,.0f}개/시간) | 최고 점수 상승 {bu:.2f} / 하락 {bd:.2f} | 통과(점수>0) {sum(r[2] > 0 for r in rows if not r[1]):,} / 시도 {NTOT['up0'] + NTOT['down0']:,}", flush=True)
 flush(); json.dump(NTOT, open(out.replace(".csv.gz", "_count.json"), "w")); print(f"끝: {done:,}개 평가 {NTOT}, 저장 {out}", flush=True)
